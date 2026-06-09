@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mindmap</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; height: 100vh; overflow: hidden; }
+
+  #toolbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 50px;
+    background: #16213e; border-bottom: 1px solid #0f3460;
+    display: flex; align-items: center; gap: 10px; padding: 0 16px; z-index: 100;
+  }
+  #toolbar h1 { font-size: 16px; font-weight: 600; color: #e94560; margin-right: 12px; }
+  button {
+    background: #0f3460; border: 1px solid #e94560; color: #eee;
+    padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
+    transition: background 0.2s;
+  }
+  button:hover { background: #e94560; }
+  #hint { margin-left: auto; font-size: 12px; color: #888; }
+
+  #canvas { position: fixed; top: 50px; left: 0; right: 0; bottom: 0; }
+  svg { width: 100%; height: 100%; }
+
+  .node-group { cursor: grab; }
+  .node-group:active { cursor: grabbing; }
+
+  .node-rect {
+    rx: 12; ry: 12;
+    stroke-width: 2;
+    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.4));
+    transition: filter 0.2s;
+  }
+  .node-rect:hover { filter: drop-shadow(0 6px 16px rgba(233,69,96,0.4)); }
+
+  .node-text {
+    text-anchor: middle; dominant-baseline: central;
+    font-size: 14px; fill: #fff; pointer-events: none;
+    user-select: none;
+  }
+
+  .link { fill: none; stroke-width: 2; stroke-linecap: round; }
+
+  .btn-add, .btn-del {
+    font-size: 13px; font-weight: bold;
+    cursor: pointer; opacity: 0.7;
+    transition: opacity 0.15s;
+  }
+  .btn-add:hover, .btn-del:hover { opacity: 1; }
+
+  #editor {
+    position: fixed; display: none;
+    background: #16213e; border: 1px solid #e94560;
+    border-radius: 10px; padding: 12px 16px;
+    z-index: 200; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    min-width: 220px;
+  }
+  #editor input {
+    background: #0f3460; border: 1px solid #e94560; color: #fff;
+    padding: 6px 10px; border-radius: 6px; font-size: 14px; width: 100%;
+    outline: none;
+  }
+  #editor-hint { font-size: 11px; color: #888; margin-top: 6px; }
+
+  #color-picker { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .color-dot {
+    width: 22px; height: 22px; border-radius: 50%;
+    cursor: pointer; border: 2px solid transparent;
+    transition: transform 0.15s, border-color 0.15s;
+  }
+  .color-dot:hover { transform: scale(1.2); }
+  .color-dot.active { border-color: #fff; transform: scale(1.2); }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>🧠 Mindmap</h1>
+  <button id="btn-reset">Neu</button>
+  <button id="btn-export">Exportieren</button>
+  <button id="btn-import">Importieren</button>
+  <input type="file" id="import-file" accept=".json" style="display:none">
+  <span id="hint">Doppelklick = bearbeiten · Rechtsklick = löschen · Ziehen = bewegen</span>
+</div>
+
+<div id="canvas">
+  <svg id="svg">
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#e94560" opacity="0.5"/>
+      </marker>
+    </defs>
+    <g id="links-layer"></g>
+    <g id="nodes-layer"></g>
+  </svg>
+</div>
+
+<div id="editor">
+  <input type="text" id="editor-input" placeholder="Bezeichnung...">
+  <div id="color-picker"></div>
+  <div id="editor-hint">Enter = speichern · Esc = abbrechen</div>
+</div>
+
+<script>
+const COLORS = ['#e94560','#0f3460','#533483','#05b9e2','#f5a623','#27ae60','#8e44ad','#e67e22'];
+const W = 130, H = 44;
+
+let nodes = [], links = [], nextId = 1;
+let dragNode = null, dragOff = {x:0,y:0};
+let editingId = null;
+let svgPan = {x:0,y:0}, panning = false, panStart = {x:0,y:0};
+
+const svg = document.getElementById('svg');
+const nodesLayer = document.getElementById('nodes-layer');
+const linksLayer = document.getElementById('links-layer');
+const editor = document.getElementById('editor');
+const editorInput = document.getElementById('editor-input');
+
+function getViewBox() {
+  const rect = svg.getBoundingClientRect();
+  return {w: rect.width, h: rect.height};
+}
+
+function svgCoords(cx, cy) {
+  const rect = svg.getBoundingClientRect();
+  return { x: cx - rect.left - svgPan.x, y: cy - rect.top - svgPan.y };
+}
+
+function createNode(label, x, y, color, parentId) {
+  const id = nextId++;
+  const node = { id, label, x, y, color: color || COLORS[0] };
+  nodes.push(node);
+  if (parentId != null) links.push({ from: parentId, to: id });
+  render();
+  return id;
+}
+
+function deleteNode(id) {
+  // collect subtree
+  const toDelete = new Set();
+  function collect(nid) {
+    toDelete.add(nid);
+    links.filter(l => l.from === nid).forEach(l => collect(l.to));
+  }
+  collect(id);
+  nodes = nodes.filter(n => !toDelete.has(n.id));
+  links = links.filter(l => !toDelete.has(l.from) && !toDelete.has(l.to));
+  render();
+}
+
+function render() {
+  renderLinks();
+  renderNodes();
+  saveToStorage();
+}
+
+function renderLinks() {
+  linksLayer.innerHTML = '';
+  links.forEach(link => {
+    const from = nodes.find(n => n.id === link.from);
+    const to = nodes.find(n => n.id === link.to);
+    if (!from || !to) return;
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    const x1 = from.x, y1 = from.y, x2 = to.x, y2 = to.y;
+    const mx = (x1+x2)/2;
+    path.setAttribute('d', `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    path.setAttribute('class','link');
+    path.setAttribute('stroke', from.color);
+    path.setAttribute('opacity','0.5');
+    linksLayer.appendChild(path);
+  });
+}
+
+function renderNodes() {
+  nodesLayer.innerHTML = '';
+  nodes.forEach(node => {
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','node-group');
+    g.setAttribute('transform',`translate(${node.x},${node.y})`);
+    g.dataset.id = node.id;
+
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('class','node-rect');
+    rect.setAttribute('x', -W/2); rect.setAttribute('y', -H/2);
+    rect.setAttribute('width', W); rect.setAttribute('height', H);
+    rect.setAttribute('fill', node.color);
+    rect.setAttribute('stroke', '#fff');
+    rect.setAttribute('stroke-opacity','0.3');
+
+    const text = document.createElementNS('http://www.w3.org/2000/svg','text');
+    text.setAttribute('class','node-text');
+    text.setAttribute('x',0); text.setAttribute('y',0);
+    text.textContent = node.label.length > 16 ? node.label.slice(0,15)+'…' : node.label;
+
+    // + button
+    const addBtn = document.createElementNS('http://www.w3.org/2000/svg','text');
+    addBtn.setAttribute('class','btn-add');
+    addBtn.setAttribute('x', W/2 + 8); addBtn.setAttribute('y', 5);
+    addBtn.setAttribute('fill','#27ae60');
+    addBtn.textContent = '＋';
+    addBtn.addEventListener('click', e => { e.stopPropagation(); addChild(node.id, node); });
+
+    // x button (only non-root)
+    if (nodes.length > 1) {
+      const delBtn = document.createElementNS('http://www.w3.org/2000/svg','text');
+      delBtn.setAttribute('class','btn-del');
+      delBtn.setAttribute('x', -W/2 - 18); delBtn.setAttribute('y', 5);
+      delBtn.setAttribute('fill','#e94560');
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', e => { e.stopPropagation(); deleteNode(node.id); });
+      g.appendChild(delBtn);
+    }
+
+    g.appendChild(rect);
+    g.appendChild(text);
+    g.appendChild(addBtn);
+
+    // drag
+    g.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      if (e.target.classList.contains('btn-add') || e.target.classList.contains('btn-del')) return;
+      e.stopPropagation();
+      dragNode = node;
+      const coords = svgCoords(e.clientX, e.clientY);
+      dragOff = { x: coords.x - node.x, y: coords.y - node.y };
+    });
+
+    // double click = edit
+    g.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      openEditor(node.id, e.clientX, e.clientY);
+    });
+
+    // right click = delete
+    g.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if (nodes.length > 1) deleteNode(node.id);
+    });
+
+    nodesLayer.appendChild(g);
+  });
+}
+
+function addChild(parentId, parentNode) {
+  const angle = (Math.random() * 120 - 60) * Math.PI / 180;
+  const dist = 200 + Math.random() * 60;
+  const x = parentNode.x + Math.cos(angle) * dist;
+  const y = parentNode.y + Math.sin(angle) * dist;
+  const colorIdx = Math.floor(Math.random() * COLORS.length);
+  const id = createNode('Neues Thema', x, y, COLORS[colorIdx], parentId);
+  openEditor(id, window.innerWidth/2, window.innerHeight/2);
+}
+
+function openEditor(nodeId, cx, cy) {
+  const node = nodes.find(n => n.id === nodeId);
+  if (!node) return;
+  editingId = nodeId;
+  editorInput.value = node.label === 'Neues Thema' ? '' : node.label;
+
+  // color picker
+  const picker = document.getElementById('color-picker');
+  picker.innerHTML = '';
+  COLORS.forEach(c => {
+    const dot = document.createElement('div');
+    dot.className = 'color-dot' + (c === node.color ? ' active' : '');
+    dot.style.background = c;
+    dot.addEventListener('click', () => {
+      node.color = c;
+      picker.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+      dot.classList.add('active');
+      render();
+    });
+    picker.appendChild(dot);
+  });
+
+  const ex = Math.min(cx, window.innerWidth - 260);
+  const ey = Math.min(cy + 10, window.innerHeight - 140);
+  editor.style.left = ex + 'px';
+  editor.style.top = ey + 'px';
+  editor.style.display = 'block';
+  editorInput.focus();
+  editorInput.select();
+}
+
+function closeEditor(save) {
+  if (save && editingId != null) {
+    const node = nodes.find(n => n.id === editingId);
+    if (node) node.label = editorInput.value.trim() || node.label;
+  }
+  editor.style.display = 'none';
+  editingId = null;
+  render();
+}
+
+editorInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') closeEditor(true);
+  if (e.key === 'Escape') closeEditor(false);
+});
+
+// pan
+svg.addEventListener('mousedown', e => {
+  if (e.button === 1 || (e.button === 0 && !dragNode)) {
+    panning = true;
+    panStart = { x: e.clientX - svgPan.x, y: e.clientY - svgPan.y };
+  }
+});
+
+window.addEventListener('mousemove', e => {
+  if (dragNode) {
+    const coords = svgCoords(e.clientX, e.clientY);
+    dragNode.x = coords.x - dragOff.x;
+    dragNode.y = coords.y - dragOff.y;
+    render();
+  } else if (panning) {
+    svgPan.x = e.clientX - panStart.x;
+    svgPan.y = e.clientY - panStart.y;
+    nodesLayer.setAttribute('transform', `translate(${svgPan.x},${svgPan.y})`);
+    linksLayer.setAttribute('transform', `translate(${svgPan.x},${svgPan.y})`);
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  dragNode = null;
+  panning = false;
+});
+
+svg.addEventListener('dblclick', e => {
+  if (e.target === svg || e.target.tagName === 'svg') {
+    closeEditor(false);
+    const coords = svgCoords(e.clientX, e.clientY);
+    const colorIdx = Math.floor(Math.random() * COLORS.length);
+    const id = createNode('Neues Thema', coords.x, coords.y, COLORS[colorIdx], null);
+    openEditor(id, e.clientX, e.clientY);
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!editor.contains(e.target)) closeEditor(true);
+});
+
+// toolbar actions
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (confirm('Mindmap zurücksetzen?')) { nodes=[]; links=[]; nextId=1; init(); }
+});
+
+document.getElementById('btn-export').addEventListener('click', () => {
+  const data = JSON.stringify({nodes, links, nextId}, null, 2);
+  const a = document.createElement('a');
+  a.href = 'data:application/json,' + encodeURIComponent(data);
+  a.download = 'mindmap.json';
+  a.click();
+});
+
+document.getElementById('btn-import').addEventListener('click', () => {
+  document.getElementById('import-file').click();
+});
+
+document.getElementById('import-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      nodes = data.nodes; links = data.links; nextId = data.nextId;
+      render();
+    } catch { alert('Ungültige Datei'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+function saveToStorage() {
+  localStorage.setItem('mindmap', JSON.stringify({nodes, links, nextId}));
+}
+
+function loadFromStorage() {
+  try {
+    const d = JSON.parse(localStorage.getItem('mindmap'));
+    if (d && d.nodes && d.nodes.length) {
+      nodes = d.nodes; links = d.links; nextId = d.nextId;
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function init() {
+  const {w, h} = getViewBox();
+  const cx = w/2, cy = h/2;
+  createNode('Hauptthema', cx, cy, COLORS[0], null);
+  createNode('Idee 1', cx - 200, cy - 100, COLORS[4], 1);
+  createNode('Idee 2', cx + 200, cy - 100, COLORS[2], 1);
+  createNode('Idee 3', cx - 200, cy + 100, COLORS[3], 1);
+  createNode('Idee 4', cx + 200, cy + 100, COLORS[6], 1);
+}
+
+// start
+if (!loadFromStorage()) {
+  setTimeout(init, 50);
+} else {
+  render();
+}
+</script>
+</body>
+</html>
