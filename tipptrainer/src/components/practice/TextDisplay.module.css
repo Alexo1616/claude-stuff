@@ -1,0 +1,85 @@
+.viewport {
+  position: relative;
+  overflow: hidden;
+  height: calc(var(--lines) * 1.75em);
+  font-family: var(--font-practice);
+  font-size: var(--practice-size);
+  line-height: 1.75;
+  cursor: text;
+  /* Ausblenden am unteren Rand */
+  mask-image: linear-gradient(to bottom, #000 75%, transparent);
+}
+
+.inner {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  transition: transform 180ms ease;
+  will-change: transform;
+}
+
+.word {
+  white-space: pre-wrap;
+}
+
+.char {
+  border-radius: 3px;
+}
+
+/* Richtig: dezent – gedämpfte Farbe */
+.correct {
+  color: var(--typed);
+}
+
+/* Nach Fehler korrigiert: gedämpft + gepunktete Unterstreichung */
+.corrected {
+  color: var(--typed);
+  text-decoration: underline dotted var(--error);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+/* Falsch: Farbe + Hintergrund + Wellenlinie + fett (nicht nur Farbe) */
+.wrong {
+  color: var(--error);
+  background: var(--error-soft);
+  font-weight: 700;
+  text-decoration: underline wavy var(--error);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+.cursor {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.cursorError {
+  background: var(--error-soft);
+  color: var(--error);
+  box-shadow: inset 0 -3px 0 var(--error);
+  font-weight: 700;
+  animation: flash 240ms ease;
+}
+
+.newline {
+  color: var(--text-muted);
+  opacity: 0.6;
+  padding: 0 0.1em;
+}
+
+.newline.correct,
+.newline.corrected {
+  opacity: 0.35;
+}
+
+.newline.cursor {
+  opacity: 1;
+}
+
+@keyframes flash {
+  from {
+    background: var(--error);
+    color: var(--surface);
+  }
+}

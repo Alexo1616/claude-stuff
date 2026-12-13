@@ -1,0 +1,75 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.editor textarea {
+  font-family: var(--font-practice);
+}
+
+.editorActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.itemText {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.itemText p {
+  margin: 0;
+}
+
+.itemTitle {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.excerpt {
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.libHead {
+  margin-top: var(--space-5);
+}
